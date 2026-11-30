@@ -1,0 +1,134 @@
+.mobile-brand {
+  display: none;
+}
+@media (max-width: 850px) {
+  .sidebar {
+    width: 210px;
+  }
+  .content {
+    padding: 30px 22px;
+  }
+  .dose-info {
+    min-width: 155px;
+  }
+  .stats {
+    gap: 9px;
+  }
+  .stat {
+    padding: 14px;
+  }
+  .table-head,
+  .table-row {
+    grid-template-columns: 1.1fr 0.7fr 1.1fr 0.9fr 0.6fr;
+    padding: 12px 10px;
+  }
+}
+@media (max-width: 650px) {
+  .sidebar {
+    width: 61px;
+    padding: 20px 8px;
+  }
+  .sidebar .brand {
+    padding: 0 5px;
+  }
+  .brand > span,
+  .workspace,
+  .nav:not(.active) {
+    font-size: 0;
+  }
+  .sidebar nav {
+    margin-top: 36px;
+  }
+  .nav {
+    justify-content: center;
+    padding: 0;
+  }
+  .nav.active {
+    font-size: 0;
+  }
+  .profile {
+    justify-content: center;
+    padding: 15px 0;
+  }
+  .profile > div:nth-child(2),
+  .logout {
+    display: none;
+  }
+  .content {
+    padding: 25px 15px;
+  }
+  .crumb {
+    display: none;
+  }
+  .mobile-brand {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font: 700 14px Manrope;
+    color: #214332;
+  }
+  .headright {
+    margin-left: auto;
+  }
+  .welcome h1 {
+    font-size: 22px;
+  }
+  .welcome .muted {
+    max-width: 260px;
+  }
+  .stats {
+    grid-template-columns: 1fr;
+    gap: 8px;
+    margin-bottom: 25px;
+  }
+  .stat {
+    padding: 12px 15px;
+  }
+  .stat strong {
+    font-size: 18px;
+  }
+  .dose {
+    gap: 8px;
+    flex-wrap: wrap;
+    padding: 12px 0;
+  }
+  .dose-info {
+    min-width: calc(100% - 55px);
+  }
+  .dose-time {
+    margin-left: 44px;
+  }
+  .mark,
+  .taken {
+    margin-left: auto;
+  }
+  .treatments {
+    grid-template-columns: 1fr;
+  }
+  .table {
+    overflow: auto;
+  }
+  .table-head,
+  .table-row {
+    min-width: 620px;
+  }
+  .login {
+    grid-template-columns: 1fr;
+  }
+  .login-art {
+    display: none;
+  }
+  .loginbox {
+    padding: 25px 0;
+  }
+  .welcome .primary {
+    font-size: 0;
+    padding: 11px;
+  }
+  .welcome .primary svg {
+    width: 19px;
+  }
+  .treatment-foot {
+    font-size: 9px;
+  }
+}

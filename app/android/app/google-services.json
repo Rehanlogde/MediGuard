@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "512495283647",
+    "project_id": "medi-guard-fd1c5",
+    "storage_bucket": "medi-guard-fd1c5.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:512495283647:android:548a354e0669db458d850a",
+        "android_client_info": {
+          "package_name": "com.mediguard.mguard"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDqUH3Oo2jlCXe75FJhtATsrq8tMAA4WX4"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

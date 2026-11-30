@@ -1,0 +1,497 @@
+MEDIGUARD API: REQUESTS AND EXPECTED RESPONSES
+Verified against the existing backend source on 29 November 2026.
+
+This document describes both what the API expects from the client (request)
+and what the client should expect from the API (response).
+Examples are illustrative, not existing patient records or working credentials.
+Replace placeholders such as <patient-uuid> with actual UUIDs returned by the API.
+
+BASE URL
+  Computer:        http://localhost:4000/api
+  Android emulator: http://10.0.2.2:4000/api
+  Physical phone:  http://<computer-LAN-IP>:4000/api
+  Production:      your deployed HTTPS URL ending in /api
+
+All endpoint paths below are appended to the base URL.
+Example: GET http://localhost:4000/api/doses/today
+
+COMMON RULES
+  - Send JSON request bodies with Content-Type: application/json.
+  - Except /auth/login and /health, every endpoint requires:
+      Authorization: Bearer <token>
+  - Roles: customer (patient), doctor, receptionist.
+    The mobile app supports customer and doctor; reception uses the web app.
+  - IDs are UUID strings. Never generate a local ID to mark a server dose.
+  - Request fields generally use camelCase; response fields use snake_case.
+    Authentication/profile responses use "name" rather than "full_name".
+  - Date-only values use YYYY-MM-DD. Do not shift them through UTC conversion.
+  - Timestamp examples use ISO 8601 with Z; equivalent explicit offsets work
+    for appointment input. Backend application timezone defaults to Asia/Kolkata.
+  - List responses are plain JSON arrays, not {"data": [...]} envelopes.
+    No matching records normally returns 200 with [].
+  - Fields such as phone, username, instructions, strength, taken_at and
+    follow_up_date may be null depending on the record/schema.
+  - PostgreSQL count values can be JSON strings. Parse counts safely.
+
+======================================================================
+AUTHENTICATION AND ACCOUNT
+======================================================================
+
+1. POST /auth/login
+Access: Public.
+Purpose: Authenticate an active user with username or email, password and role.
+Request body:
+  {
+    "login": "patient@example.com",
+    "password": "<patient-password>",
+    "role": "customer"
+  }
+Required: nonempty login, nonempty password, a supported role.
+Use "doctor" for doctor login and "receptionist" for receptionist login.
+Success: 200
+  {
+    "token": "<jwt-token>",
+    "user": {
+      "id": "<user-uuid>",
+      "name": "Example Patient",
+      "email": "patient@example.com",
+      "role": "customer"
+    }
+  }
+Errors: 400 missing/invalid fields; 401 invalid login details.
+Notes: Token expires after 12 hours. No refresh-token endpoint exists.
+Use the returned user role for navigation, not just the selected login role.
+
+2. GET /auth/me
+Access: Any authenticated role.
+Request body: None.
+Success: 200
+  {
+    "id": "<user-uuid>",
+    "name": "Example Patient",
+    "email": "patient@example.com",
+    "phone": "9000000000",
+    "username": null,
+    "role": "customer"
+  }
+Purpose: Restore/verify a session and fetch current profile information.
+
+3. PATCH /auth/me
+Access: Any authenticated role; updates only that user's profile.
+Request body:
+  { "fullName": "Example Patient", "phone": "9000000000" }
+Required: fullName must be nonempty text; phone must be a string.
+An empty phone string is accepted here. Email and role are not editable.
+Success: 200; same profile object shape as GET /auth/me.
+
+4. PATCH /auth/password
+Access: Any authenticated role.
+Request body:
+  {
+    "currentPassword": "<current-password>",
+    "newPassword": "<new-password>"
+  }
+Required: nonempty currentPassword; newPassword at least 8 characters and
+at most 72 UTF-8 bytes.
+Success: 200
+  { "ok": true }
+Errors: 400 invalid new password or incorrect current password.
+
+======================================================================
+PATIENT TREATMENTS AND DOSES
+======================================================================
+
+5. GET /prescriptions/mine
+Access: customer only; returns only the authenticated patient's treatments.
+Request body/query: None.
+Success: 200
+  [
+    {
+      "id": "<prescription-uuid>",
+      "created_at": "2026-11-29T04:00:00.000Z",
+      "start_date": "2026-11-29",
+      "end_date": "2026-12-05",
+      "instructions": "<overall treatment instructions>",
+      "visit_interval_days": 7,
+      "follow_up_date": "2026-12-12",
+      "doctor_name": "Example Doctor",
+      "medicines": [
+        {
+          "medicine": "<medicine name>",
+          "strength": "<strength>",
+          "dosage": "<prescribed dosage>",
+          "instructions": "<medicine instructions>",
+          "times": ["08:00:00", "20:00:00"]
+        }
+      ]
+    }
+  ]
+Notes:
+  - Ordered by created_at descending.
+  - Response TIME values may include seconds; request times must use HH:MM.
+  - start_date/end_date are inclusive and apply to every medicine.
+  - follow_up_date = end_date + visit_interval_days, or null without an interval.
+  - No diagnosis, treatment title, medicine-item ID or appointment time is
+    included in this response. Derive treatment status from dates.
+
+6. GET /doses/today
+Access: customer only; returns only that patient's doses for today's calendar
+date in the backend application timezone, including later times today.
+Request body/query: None.
+Success: 200
+  [
+    {
+      "id": "<server-dose-uuid>",
+      "scheduled_at": "2026-11-29T02:30:00.000Z",
+      "taken_at": null,
+      "status": "pending",
+      "medicine": "<medicine name>",
+      "strength": "<strength>",
+      "dosage": "<prescribed dosage>",
+      "instructions": "<medicine instructions>"
+    }
+  ]
+Notes: Ordered by scheduled_at ascending. 02:30Z is 08:00 Asia/Kolkata.
+The backend ensures missing prescription dose records exist before returning.
+
+7. PATCH /doses/:id/taken
+Access: customer only; dose must belong to this patient and be scheduled today.
+Example path: /doses/<server-dose-uuid>/taken
+Request body: None. Do not send a fabricated local notification ID.
+Success: 200
+  {
+    "id": "<server-dose-uuid>",
+    "status": "taken",
+    "taken_at": "2026-11-29T02:35:00.000Z"
+  }
+Errors: 400 invalid UUID; 404 dose not found for this patient for today.
+Notes: Response is partial: it does not include medicine or scheduled_at.
+Repeated marking is idempotent and preserves the original taken_at timestamp.
+Any dose scheduled today may be marked, including one later in the day.
+There are no undo, skip or historical-edit endpoints.
+
+8. GET /doses/history
+Access: customer only; authenticated patient's history.
+Request body/query: None.
+Success: 200; array with the same fields as GET /doses/today.
+Example record:
+  {
+    "id": "<server-dose-uuid>",
+    "scheduled_at": "2026-11-28T02:30:00.000Z",
+    "taken_at": null,
+    "status": "missed",
+    "medicine": "<medicine name>",
+    "strength": "<strength>",
+    "dosage": "<prescribed dosage>",
+    "instructions": "<medicine instructions>"
+  }
+Notes: Includes scheduled_at <= now OR records with taken_at set; ordered
+newest scheduled time first. Can include today's doses, not only past days.
+Pending records become "missed" in the response on a later calendar day.
+Possible status values include pending, taken, missed and existing skipped
+records, although no API endpoint is provided to mark a dose skipped.
+
+======================================================================
+DOCTOR QUEUE AND PRESCRIPTION CREATION
+======================================================================
+
+9. GET /appointments?date=2026-11-29
+Access: doctor or receptionist.
+Query: optional date, a valid YYYY-MM-DD; omitted means today.
+Request body: None.
+Success: 200
+  [
+    {
+      "id": "<appointment-uuid>",
+      "patient_id": "<patient-uuid>",
+      "doctor_id": "<doctor-uuid>",
+      "scheduled_at": "2026-11-29T04:30:00.000Z",
+      "status": "queued",
+      "queue_number": 1,
+      "reason": "<visit reason>",
+      "created_at": "2026-11-28T10:00:00.000Z",
+      "patient_name": "Example Patient",
+      "doctor_name": "Example Doctor"
+    }
+  ]
+Notes: Doctors see only appointments assigned to themselves; reception sees
+all appointments for the date. Sorted by queue number (null last), then time.
+The result may include booked, queued, in_progress, completed or cancelled
+records, not just waiting patients. No live subscription endpoint exists.
+
+10. PATCH /appointments/:id/status
+Access: doctor only, for that doctor's own appointment.
+Request body to start:
+  { "status": "in_progress" }
+Request body to complete:
+  { "status": "completed" }
+Valid transitions: queued -> in_progress -> completed.
+Success: 200
+  {
+    "id": "<appointment-uuid>",
+    "patient_id": "<patient-uuid>",
+    "doctor_id": "<doctor-uuid>",
+    "scheduled_at": "2026-11-29T04:30:00.000Z",
+    "status": "in_progress",
+    "queue_number": 1,
+    "reason": "<visit reason>",
+    "created_at": "2026-11-28T10:00:00.000Z"
+  }
+Errors: 400 invalid UUID/status; 409 unavailable appointment, wrong owner or
+changed/invalid previous status. Refresh the queue after a conflict.
+Unlike GET /appointments, mutation responses do not include joined names.
+
+11. GET /patients?search=Example
+Access: doctor or receptionist.
+Query: optional search string matching name, phone or email; URL-encode it.
+Empty/omitted search returns up to 100 active patients, sorted by full_name.
+Request body: None.
+Success: 200
+  [
+    {
+      "id": "<patient-uuid>",
+      "full_name": "Example Patient",
+      "email": "patient@example.com",
+      "phone": "9000000000"
+    }
+  ]
+Notes: Lookup is not limited to the doctor's previously treated patients.
+Patients themselves cannot access this directory.
+
+12. POST /prescriptions
+Access: doctor only. Doctor identity comes from the token.
+Request body:
+  {
+    "patientId": "<patient-uuid>",
+    "startDate": "2026-11-29",
+    "endDate": "2026-12-05",
+    "visitIntervalDays": 7,
+    "instructions": "<overall treatment instructions>",
+    "items": [
+      {
+        "medicine": "<medicine name>",
+        "strength": "<strength>",
+        "dosage": "<prescribed dosage>",
+        "instructions": "<medicine instructions>",
+        "times": ["08:00", "20:00"]
+      }
+    ]
+  }
+Validation:
+  - patientId: valid UUID of an active customer.
+  - startDate/endDate: valid YYYY-MM-DD dates.
+  - Inclusive duration: 1 through 366 days.
+  - visitIntervalDays: optional/null, otherwise integer 1 through 365.
+  - instructions: optional string.
+  - items: array of 1 through 30 medicines.
+  - medicine and dosage: nonempty strings for every item.
+  - strength and item instructions: optional strings.
+  - times: 1 through 24 unique strings, each in 24-hour HH:MM format.
+Success: 201
+  { "id": "<new-prescription-uuid>" }
+Notes: Saves prescription, items and scheduled dose records transactionally.
+Follow-up date is calculated from end date plus interval. Per-medicine dates,
+diagnosis, doctorId and appointmentId are not supported request inputs for
+this operation. Saving does not complete/link a visit automatically.
+No prescription editing/deletion or creation idempotency key is available.
+After an uncertain network outcome, check history before retrying creation.
+
+======================================================================
+DOCTOR FOLLOW-UP INFORMATION
+======================================================================
+
+13. GET /doctor/patients
+Access: doctor only.
+Request body/query: None.
+Success: 200
+  [
+    {
+      "id": "<patient-uuid>",
+      "full_name": "Example Patient",
+      "email": "patient@example.com",
+      "phone": "9000000000",
+      "treatments": "3",
+      "last_treated": "2026-11-29T04:00:00.000Z"
+    }
+  ]
+Notes: Only patients prescribed to by this doctor. treatments counts this
+doctor's prescriptions; last_treated is the latest prescription created_at.
+Sorted by last_treated descending.
+
+14. GET /doctor/patients/:id/prescriptions
+Access: doctor only. :id is a patient UUID.
+Request body/query: None.
+Success: 200; same prescription array shape as GET /prescriptions/mine.
+Notes: Returns only prescriptions this doctor created for the selected
+patient, not their complete cross-doctor history. No matches returns [].
+Errors: 400 invalid patient UUID.
+
+15. GET /doctor/follow-ups
+Access: doctor only.
+Request body/query: None.
+Success: 200
+  [
+    {
+      "id": "<prescription-uuid>",
+      "patient_id": "<patient-uuid>",
+      "patient_name": "Example Patient",
+      "doctor_name": "Example Doctor",
+      "visit_date": "2026-12-12",
+      "instructions": "<overall treatment instructions>"
+    }
+  ]
+Notes: This doctor's review dates from today onward, sorted by visit_date.
+The id identifies a prescription, not an appointment. A review date is not
+a confirmed appointment booking.
+
+16. GET /doctor/statistics
+Access: doctor only.
+Request body/query: None.
+Success: 200
+  {
+    "prescriptions": "12",
+    "patients": "8",
+    "waiting": "3",
+    "active": "5",
+    "follow_ups": "2"
+  }
+Meanings, all scoped to the authenticated doctor:
+  prescriptions = all-time prescription count.
+  patients      = all-time distinct patients prescribed to.
+  waiting       = today's appointments with status queued.
+  active        = prescriptions whose inclusive dates contain today.
+  follow_ups    = prescription review dates from today through today + 7 days.
+These are counts, not arrays; PostgreSQL commonly returns them as strings.
+
+17. GET /notifications
+Access: Any authenticated role.
+Request body/query: None.
+Success for customer/doctor: 200
+  [
+    {
+      "id": "<prescription-uuid>",
+      "title": "Follow-up: Example Patient",
+      "date": "2026-12-02",
+      "message": "Review with Example Doctor"
+    }
+  ]
+Customer sees their own review dates; doctor sees reviews for their own
+prescriptions. Window: today through today + 3 days, inclusive.
+For receptionist, response uses the same keys but contains today's booked
+appointments awaiting queue assignment, with appointment UUID, timestamp
+date, title "Appointment: Example Patient", and message
+"Awaiting queue assignment".
+Notes: This is a queried list, not remote push delivery. No read/unread API.
+
+======================================================================
+RECEPTIONIST WEB WORKFLOW AND HEALTH
+These existing endpoints are included for completeness; the mobile app
+does not implement receptionist registration or booking screens.
+======================================================================
+
+18. POST /patients
+Access: receptionist only.
+Request body:
+  {
+    "fullName": "Example Patient",
+    "email": "patient@example.com",
+    "phone": "9000000000",
+    "password": "<initial-password>"
+  }
+Required: nonempty fullName and phone, valid email, password at least
+8 characters and at most 72 UTF-8 bytes.
+Success: 201
+  {
+    "id": "<new-patient-uuid>",
+    "full_name": "Example Patient",
+    "email": "patient@example.com",
+    "phone": "9000000000"
+  }
+Notes: Creates role customer; trims name/phone and lowercases email.
+It does not return a token or password hash. No public self-registration.
+
+19. GET /doctors
+Access: doctor or receptionist.
+Request body/query: None.
+Success: 200
+  [ { "id": "<doctor-uuid>", "full_name": "Example Doctor" } ]
+Notes: Active doctors only, sorted by full_name.
+
+20. POST /appointments
+Access: receptionist only.
+Request body:
+  {
+    "patientId": "<patient-uuid>",
+    "doctorId": "<doctor-uuid>",
+    "scheduledAt": "2026-11-29T10:00:00+05:30",
+    "reason": "<visit reason>"
+  }
+Required: valid patient/doctor UUIDs belonging to active accounts of the
+appropriate roles, and a valid timestamp with Z or explicit timezone offset.
+reason is an optional string.
+Success: 201; appointment object with fields:
+  id, patient_id, doctor_id, scheduled_at, status, queue_number, reason, created_at.
+Initial status is "booked" and queue_number is null.
+Response does not include patient_name or doctor_name.
+
+21. PATCH /appointments/:id/queue
+Access: receptionist only.
+Request body:
+  { "doctorId": "<doctor-uuid>" }
+Required: valid appointment/doctor UUIDs. Appointment must be booked for
+today and the selected doctor must be active.
+Success: 200; appointment object with fields:
+  id, patient_id, doctor_id, scheduled_at, status, queue_number, reason, created_at.
+Returned status is "queued" and queue_number is the assigned integer.
+The doctor_id is set to the selected doctor. No joined name fields.
+Errors: 400 invalid UUIDs; 409 appointment/doctor cannot enter today's queue.
+
+22. GET /health
+Access: Public.
+Request body/query: None.
+Success: 200
+  { "ok": true, "database": "connected" }
+Database unavailable: 503
+  { "ok": false, "database": "unavailable" }
+
+======================================================================
+ERROR HANDLING AND CLIENT EXPECTATIONS
+======================================================================
+
+Most failures return:
+  { "error": "<human-readable explanation>" }
+
+Status meanings:
+  400 = invalid/missing fields, invalid UUID/date/time, wrong current password.
+  401 = missing/invalid/expired token, inactive/missing user, or failed login.
+        Clear the authenticated session and ask for login again when appropriate.
+  403 = authenticated user does not have the endpoint's required role.
+  404 = unavailable route/record, including a dose not owned/scheduled today.
+  409 = duplicate data conflict or unavailable/changed appointment transition.
+  413 = request body exceeds the server's size limit.
+  503 = backend/database unavailable.
+  500 = unexpected server error.
+
+/health has the special error response documented above. A network timeout,
+offline condition or unreachable host may have no HTTP response at all.
+Do not display a mutation as saved until the server confirms it.
+
+No API endpoints currently exist for:
+  token refresh; self-service password reset; patient appointment booking or
+  listing; prescription editing/cancellation; dose undo/skip/history editing;
+  push-token registration; remote push; caregiver management/alerts;
+  drug-interaction checks; persistent notification read/unread state.
+
+Audible reminders and follow-up reminder scheduling are local mobile features,
+not backend API endpoints. Never claim a medicine combination is safe based
+on this API: it does not perform a validated interaction check.
+
+SOURCE OF TRUTH
+  ../webapp/backend/src/routes/
+  ../webapp/backend/src/controllers/
+  ../webapp/backend/src/services/
+  ../webapp/backend/src/middleware/auth.js
+  ../webapp/backend/src/middleware/error-handler.js
+  ../webapp/database.sql
+
+This is a source-derived contract reference, not a report of live requests.

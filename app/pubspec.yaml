@@ -1,0 +1,23 @@
+name: mediguard
+description: MediGuard patient and doctor medication companion.
+publish_to: none
+version: 1.0.0+1
+environment:
+  sdk: '>=3.8.0 <4.0.0'
+dependencies:
+  flutter:
+    sdk: flutter
+  cupertino_icons: ^1.0.8
+  flutter_riverpod: ^2.6.1
+  go_router: ^16.3.0
+  dio: ^5.9.0
+  flutter_secure_storage: ^10.0.0
+  flutter_local_notifications: ^19.5.0
+  timezone: ^0.10.1
+  intl: ^0.20.2
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+flutter:
+  uses-material-design: true
